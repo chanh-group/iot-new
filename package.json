@@ -1,15 +1,22 @@
 {
   "name": "iot-new",
   "version": "1.0.50",
+  "module": "src/index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "bun run --watch src/index.ts"
   },
   "dependencies": {
-    "elysia": "latest"
+    "drizzle-orm": "^0.45.4",
+    "elysia": "latest",
+    "mqtt": "^5.18.0",
+    "pino": "^10.4.0",
+    "postgres": "^4.3.0"
   },
   "devDependencies": {
-    "bun-types": "latest"
-  },
-  "module": "src/index.js"
+    "bun-types": "latest",
+    "drizzle-kit": "^0.31.11",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0"
+  }
 }
