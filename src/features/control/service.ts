@@ -26,6 +26,28 @@ const isRequestId = (value: unknown): value is string =>
   value.length >= CONTROL.minRequestIdLength &&
   value.length <= CONTROL.maxRequestIdLength;
 
+export function validThresholds(value: JsonRecord): boolean {
+  const pairs = [
+    [value.tempClearC, value.tempHighC, 0, 100],
+    [value.humidityClearPct, value.humidityHighPct, 0, 100],
+    [value.gasClearRaw, value.gasHighRaw, 0, 4095],
+  ];
+  return pairs.every(([clear, high, min, max], index) =>
+    typeof clear === "number" && Number.isFinite(clear) &&
+    typeof high === "number" && Number.isFinite(high) &&
+    typeof min === "number" && typeof max === "number" &&
+    clear >= min && high <= max && clear < high &&
+    (index !== 2 || (Number.isInteger(clear) && Number.isInteger(high))),
+  );
+}
+
+export function validFanMargins(value: JsonRecord): boolean {
+  return [[value.fanAhKeepGm3, value.fanAhOnGm3], [value.fanCoolKeepC, value.fanCoolOnC]].every(
+    ([keep, on]) => typeof keep === "number" && Number.isFinite(keep) &&
+      typeof on === "number" && Number.isFinite(on) && keep >= 0 && on <= 20 && keep <= on,
+  );
+}
+
 export class ControlService {
   constructor(
     private readonly db: Database,
@@ -49,6 +71,28 @@ export class ControlService {
       .limit(1);
     if (!access) httpError("FORBIDDEN");
     return access;
+  }
+
+  async getCommand(userId: string, nodeName: string, requestId: string) {
+    const node = await this.authorizedNode(userId, nodeName);
+    const [record] = await this.db
+      .select()
+      .from(commandHistory)
+      .where(and(eq(commandHistory.nodeId, node.id), eq(commandHistory.requestId, requestId)))
+      .limit(1);
+    if (!record) httpError("COMMAND_NOT_FOUND");
+    return record;
+  }
+
+  async getConfig(userId: string, nodeName: string, requestId: string) {
+    const node = await this.authorizedNode(userId, nodeName);
+    const [record] = await this.db
+      .select()
+      .from(configHistory)
+      .where(and(eq(configHistory.nodeId, node.id), eq(configHistory.requestId, requestId)))
+      .limit(1);
+    if (!record) httpError("CONFIG_NOT_FOUND");
+    return record;
   }
 
   async sendCommand(userId: string, nodeName: string, command: CommandRequest) {
@@ -178,12 +222,18 @@ export class ControlService {
         );
       return;
     }
-    if (value.type === "configAck" && Number.isInteger(value.intervalSec)) {
+    if (value.type === "configAck" && Number.isInteger(value.intervalSec) &&
+        (value.intervalSec as number) >= CONTROL.minIntervalSec &&
+        (value.intervalSec as number) <= CONTROL.maxIntervalSec) {
       await this.db
         .update(configHistory)
         .set({ status, response: value, respondedAt })
         .where(
-          and(eq(configHistory.nodeId, node.id), eq(configHistory.requestId, value.requestId)),
+          and(
+            eq(configHistory.nodeId, node.id),
+            eq(configHistory.requestId, value.requestId),
+            value.ok ? eq(configHistory.intervalSec, value.intervalSec as number) : undefined,
+          ),
         );
       return;
     }
@@ -193,6 +243,8 @@ export class ControlService {
   private validCommand(
     value: JsonRecord,
   ): value is JsonRecord & CommandRequest & { requestId: string } {
+    if (value.cmd === "setAlertThresholds") return validThresholds(value);
+    if (value.cmd === "setFanMargins") return validFanMargins(value);
     if (value.cmd === "setFanMode") {
       return value.mode === "auto" || (value.mode === "manual" && typeof value.on === "boolean");
     }

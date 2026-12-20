@@ -13,18 +13,22 @@ openssl rand -hex 24
 
 Use separate values for `POSTGRES_PASSWORD`, `MQTT_PASSWORD`, and `ADMIN_PASSWORD`; keep the password in `DATABASE_URL` in sync with `POSTGRES_PASSWORD` (hex avoids URL-encoding issues). `.env` is ignored by Git.
 
+From the parent `docker/` directory, start PostgreSQL, Mosquitto, the API and the admin web together:
+
 ```sh
-docker compose up -d
-docker compose ps
+docker compose --env-file iot-new/.env up -d --build
+docker compose --env-file iot-new/.env ps
 ```
 
-The PostgreSQL and Mosquitto ports are bound to loopback (`localhost:5432` and `localhost:1883`). The local Mosquitto account has `readwrite #` access for development only; do not expose it or ship its credentials. No user/node MQTT ACL or per-client MQTT credentials are implemented.
+Compose runs migrations before starting the API. The web is available at `http://localhost:8080`, and the API at `http://localhost:3000`. Other LAN devices can use the host's LAN IP. Compose constructs the container database URL from `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`; use URL-safe credentials such as the recommended hex strings. The `DATABASE_URL` and `MQTT_URL` in `iot-new/.env` remain for running the backend directly on the host.
+
+PostgreSQL is bound to loopback (`localhost:5432`); Mosquitto listens on all IPv4 interfaces (`0.0.0.0:1883`) so an ESP32 on the LAN can connect using the broker host's LAN IP. The development Mosquitto account has `readwrite #` access; restrict network access with a firewall and do not expose it to untrusted networks or ship its credentials. No user/node MQTT ACL or per-client MQTT credentials are implemented.
 
 ## Database and server
 
 The server reads `DATABASE_URL` and requires `ADMIN_USERNAME` and `ADMIN_PASSWORD`. On startup, it creates or synchronizes the single configured admin. The admin password is hashed with Argon2id; changing admin credentials invalidates existing admin sessions. User passwords are also Argon2id-hashed. Session tokens are random bearer tokens; only their SHA-256 hashes are stored, and sessions expire after 12 hours.
 
-Migrations are checked in under `drizzle/`. Apply them to the local database, then start the API:
+Migrations are checked in under `drizzle/` and run automatically in Compose. To run the API directly on the host instead, apply migrations and start it from `iot-new/`:
 
 ```sh
 bunx drizzle-kit migrate
@@ -50,7 +54,7 @@ Send authenticated requests with `Authorization: Bearer <access_token>`. Login r
 
 ## MQTT protocol status
 
-The firmware contract is documented in `../docs/PROTOCOL.md`. The backend subscribes to telemetry, alerts, presence, commands and responses using `MQTT_URL`, `MQTT_USERNAME` and `MQTT_PASSWORD`. It stores telemetry, alerts and presence, publishes commands and retained interval configuration, and records command/config acknowledgments. HTTP checks sessions and node access; MQTT broker authentication and topic ACL synchronization remain unresolved and are not claimed as complete.
+The firmware contract is documented in `../../docs/PROTOCOL.md`. The backend subscribes to telemetry, alerts, presence, commands and responses using `MQTT_URL`, `MQTT_USERNAME` and `MQTT_PASSWORD`. It stores telemetry, alerts and presence, publishes commands and retained interval configuration, and records command/config acknowledgments. HTTP checks sessions and node access; MQTT broker authentication and topic ACL synchronization remain unresolved and are not claimed as complete.
 
 A manual integration run with isolated PostgreSQL and Mosquitto and a mock MQTT firmware verified admin creation of a user and node, access assignment, user login, telemetry/presence/alert ingestion and HTTP queries, and HTTP `ping`/interval configuration followed by MQTT acknowledgments recorded as `applied`. This did not exercise the admin UI, real firmware, offline/LWT, direct app commands or per-user/node MQTT ACLs. The test broker allowed anonymous access on loopback; it did not validate broker authentication.
 
@@ -61,9 +65,11 @@ Known limitations:
 
 ## Local service lifecycle
 
+From `docker/`:
+
 ```sh
-docker compose down       # stop and preserve local data
-docker compose down -v    # also permanently delete local volumes
+docker compose --env-file iot-new/.env down       # stop and preserve local data
+docker compose --env-file iot-new/.env down -v    # also permanently delete local volumes
 ```
 
 PostgreSQL applies `POSTGRES_PASSWORD` only when the data volume is first initialized. Changing it later requires a database role update or deleting the PostgreSQL volume.

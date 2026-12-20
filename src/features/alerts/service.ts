@@ -7,7 +7,7 @@ import { nodes } from "../nodes/schema";
 import { alerts } from "./schema";
 
 type Database = PostgresJsDatabase<any>;
-type AlertType = "temp_high" | "humidity_high" | "sensor_fault" | "sensor_recovered";
+type AlertType = "temp_high" | "humidity_high" | "gas_high" | "sensor_fault" | "sensor_recovered";
 type AlertSeverity = "warning" | "error" | "info";
 
 export type ValidatedAlert = {
@@ -48,6 +48,7 @@ export function parseAlertPayload(payload: Uint8Array, topicNodeId: string): Val
   const valid =
     (type === "temp_high" && severity === "warning" && value.metric === "temperatureC") ||
     (type === "humidity_high" && severity === "warning" && value.metric === "humidityPct") ||
+    (type === "gas_high" && severity === "warning" && value.metric === "gasRaw") ||
     (type === "sensor_fault" &&
       severity === "error" &&
       (value.sensor === "dht22_in" || value.sensor === "dht22_out") &&
@@ -58,7 +59,7 @@ export function parseAlertPayload(payload: Uint8Array, topicNodeId: string): Val
 
   if (
     !valid ||
-    ((type === "temp_high" || type === "humidity_high") &&
+    ((type === "temp_high" || type === "humidity_high" || type === "gas_high") &&
       ![value.value, value.threshold].every(
         (number) => typeof number === "number" && Number.isFinite(number),
       ))

@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
 import { httpError } from "../access/errors";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { userNodeAccess } from "../access/schema";
@@ -25,6 +25,9 @@ export interface TelemetryPayload {
   ledOn: boolean;
   buzzerOn: boolean;
   alertActive: boolean;
+  gasRaw: number | null;
+  gasWarmup: boolean | null;
+  gasAlertActive: boolean | null;
   intervalSec: number;
 }
 
@@ -58,6 +61,9 @@ export function parseTelemetryPayload(payload: Uint8Array, topicNodeId: string):
     ledOn,
     buzzerOn,
     alertActive,
+    gasRaw,
+    gasWarmup,
+    gasAlertActive,
     intervalSec,
   } = value;
   const outdoors = [outdoorTemperatureC, outdoorHumidityPct, outdoorAbsoluteHumidityGm3];
@@ -107,6 +113,10 @@ export function parseTelemetryPayload(payload: Uint8Array, topicNodeId: string):
     typeof ledOn !== "boolean" ||
     typeof buzzerOn !== "boolean" ||
     typeof alertActive !== "boolean" ||
+    (gasRaw != null &&
+      (!Number.isInteger(gasRaw) || (gasRaw as number) < 0 || (gasRaw as number) > 4095)) ||
+    (gasWarmup != null && typeof gasWarmup !== "boolean") ||
+    (gasAlertActive != null && typeof gasAlertActive !== "boolean") ||
     !Number.isInteger(intervalSec) ||
     (intervalSec as number) < TELEMETRY.minIntervalSec ||
     (intervalSec as number) > TELEMETRY.maxIntervalSec
@@ -130,6 +140,9 @@ export function parseTelemetryPayload(payload: Uint8Array, topicNodeId: string):
     ledOn,
     buzzerOn,
     alertActive,
+    gasRaw: (gasRaw as number | null | undefined) ?? null,
+    gasWarmup: (gasWarmup as boolean | null | undefined) ?? null,
+    gasAlertActive: (gasAlertActive as boolean | null | undefined) ?? null,
     intervalSec: intervalSec as number,
   };
 }
@@ -167,7 +180,7 @@ export class TelemetryService {
     return record;
   }
 
-  async queryForUser(userId: string, nodeName: string, from: Date, to: Date, limit: number) {
+  async queryForUser(userId: string, nodeName: string, from: Date, to: Date, limit: number, latest = false) {
     const now = new Date();
     const oldest = shiftUtcMonthClamped(now, -TELEMETRY.retentionMonths);
     if (from < oldest || to > now || from >= to || to > shiftUtcMonthClamped(from, 1)) {
@@ -176,6 +189,20 @@ export class TelemetryService {
       );
     }
 
+    const rows = await this.queryAuthorized(userId, nodeName, { from, to, limit, latest });
+    return latest ? rows.reverse() : rows;
+  }
+
+  async latestForUser(userId: string, nodeName: string) {
+    const rows = await this.queryAuthorized(userId, nodeName);
+    return rows[0] ?? null;
+  }
+
+  private async queryAuthorized(
+    userId: string,
+    nodeName: string,
+    range?: { from: Date; to: Date; limit: number; latest: boolean },
+  ) {
     const [access] = await this.db
       .select({ nodeId: nodes.id })
       .from(userNodeAccess)
@@ -210,6 +237,9 @@ export class TelemetryService {
         ledOn: telemetry.ledOn,
         buzzerOn: telemetry.buzzerOn,
         alertActive: telemetry.alertActive,
+        gasRaw: telemetry.gasRaw,
+        gasWarmup: telemetry.gasWarmup,
+        gasAlertActive: telemetry.gasAlertActive,
         intervalSec: telemetry.intervalSec,
         receivedAt: telemetry.receivedAt,
       })
@@ -223,11 +253,13 @@ export class TelemetryService {
           eq(users.isActive, true),
           eq(nodes.nodeId, nodeName),
           eq(nodes.isActive, true),
-          gte(telemetry.receivedAt, from),
-          lt(telemetry.receivedAt, to),
+          range ? gte(telemetry.receivedAt, range.from) : undefined,
+          range ? lt(telemetry.receivedAt, range.to) : undefined,
         ),
       )
-      .orderBy(asc(telemetry.receivedAt))
-      .limit(limit);
+      .orderBy(
+        ...(range && !range.latest ? [asc(telemetry.receivedAt)] : [desc(telemetry.receivedAt), desc(telemetry.id)]),
+      )
+      .limit(range?.limit ?? 1);
   }
 }
