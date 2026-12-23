@@ -9,6 +9,7 @@ const commandBody = t.Union([
   t.Object({ cmd: t.Literal("setFanMode"), mode: t.Literal("manual"), on: t.Boolean() }),
   t.Object({ cmd: t.Literal("setFan"), on: t.Boolean() }),
   t.Object({ cmd: t.Literal("setLed"), on: t.Boolean() }),
+  t.Object({ cmd: t.Literal("silenceAlarm") }),
   t.Object({ cmd: t.Literal("ping") }),
   t.Object({
     cmd: t.Literal("setFanMargins"),
