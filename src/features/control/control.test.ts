@@ -117,6 +117,44 @@ describe("fan margins", () => {
   });
 });
 
+describe("silence alarm", () => {
+  const command = { cmd: "silenceAlarm" };
+
+  test("publishes the command and exposes the firmware acknowledgment", async () => {
+    const f = fixture();
+    const post = await f.request("/commands", "POST", command);
+    expect(post.status).toBe(202);
+    const { requestId } = await post.json();
+    expect(f.published[0]).toEqual([
+      "iot/nodes/node-1/commands",
+      JSON.stringify({ ...command, requestId }),
+      { qos: 0, retain: false },
+    ]);
+
+    const ack = {
+      ...command,
+      type: "commandAck",
+      nodeId: "node-1",
+      requestId,
+      ok: true,
+      state: { alertActive: true, alarmSilenced: true, ledOn: false, buzzerOn: false },
+    };
+    await f.service.ingestResponse("node-1", new TextEncoder().encode(JSON.stringify(ack)));
+    const lookup = await f.request(`/commands/${requestId}`);
+    expect(lookup.status).toBe(200);
+    expect(await lookup.json()).toMatchObject({ requestId, status: "applied", response: ack });
+  });
+
+  test("accepts the command when observed on MQTT", async () => {
+    const f = fixture();
+    const payload = { ...command, requestId: "observed-silence" };
+    await f.service.observeCommand("node-1", new TextEncoder().encode(JSON.stringify(payload)));
+    const lookup = await f.request(`/commands/${payload.requestId}`);
+    expect(lookup.status).toBe(200);
+    expect(await lookup.json()).toMatchObject({ status: "observed", command: payload });
+  });
+});
+
 describe("control thresholds and command lookup", () => {
   test("publishes nonretained and exposes the full ACK through authorized lookup", async () => {
     const f = fixture();

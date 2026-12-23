@@ -7,7 +7,7 @@ export const CONTROL = {
   maxRequestIdLength: 64,
   minIntervalSec: 5,
   maxIntervalSec: 30,
-  commandNames: ["setFanMode", "setFan", "setLed", "ping", "setAlertThresholds", "setFanMargins"],
+  commandNames: ["setFanMode", "setFan", "setLed", "silenceAlarm", "ping", "setAlertThresholds", "setFanMargins"],
   fanModes: ["auto", "manual"],
 } as const;
 
@@ -16,7 +16,7 @@ export type CommandRequest =
   | { cmd: "setFanMode"; mode: "auto" }
   | { cmd: "setFanMode"; mode: "manual"; on: boolean }
   | { cmd: "setFan" | "setLed"; on: boolean }
-  | { cmd: "ping" }
+  | { cmd: "ping" | "silenceAlarm" }
   | {
       cmd: "setFanMargins";
       fanAhOnGm3: number;

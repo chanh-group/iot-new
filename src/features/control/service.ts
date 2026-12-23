@@ -249,6 +249,6 @@ export class ControlService {
       return value.mode === "auto" || (value.mode === "manual" && typeof value.on === "boolean");
     }
     if (value.cmd === "setFan" || value.cmd === "setLed") return typeof value.on === "boolean";
-    return value.cmd === "ping";
+    return value.cmd === "ping" || value.cmd === "silenceAlarm";
   }
 }
